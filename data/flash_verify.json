@@ -1,11 +1,11 @@
 {
- "checkedAt": "2026-11-12 01:43 KST",
+ "checkedAt": "2026-11-17 07:43 KST",
  "configVersion": "2026-09-21a",
  "item": {
   "checks": [
    {
     "name": "slot00 전체 ↔ 유니버스(97개 장) 합계",
-    "months": 25,
+    "months": 26,
     "r": 1.0,
     "ratioMedian": 1.0,
     "expect": [
@@ -17,9 +17,9 @@
    },
    {
     "name": "slot08 컴퓨터주변기기 ⊃ SSD(8523511000)",
-    "months": 25,
-    "r": 0.9791,
-    "ratioMedian": 0.769,
+    "months": 26,
+    "r": 0.9794,
+    "ratioMedian": 0.773,
     "expect": [
      0.5,
      0.99

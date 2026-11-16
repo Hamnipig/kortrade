@@ -2,7 +2,7 @@
  "start": "2021-01",
  "end": "2026-10",
  "census": {
-  "rows": 1232,
+  "rows": 316,
   "codes": {
    "8507600030": {
     "label": "컨테이너형 ESS(외함 수납)",
@@ -26,7 +26,14 @@
     "expect": "other"
    }
   },
-  "diag": {},
+  "diag": {
+   "8507600010:ALL": {
+    "range": "행 없음",
+    "single": "행 없음",
+    "status": 204,
+    "body": ""
+   }
+  },
   "ctyNames": {
    "5330": "INDIA",
    "5490": "THAILAND",
@@ -70,32 +77,30 @@
    "1220": "CANADA",
    "2010": "MEXICO",
    "2440": "CAYMAN ISLANDS",
-   "2831": "GUADELOUPE",
-   "3550": "URUGUAY",
-   "4000": "ICELAND",
-   "4231": "BELGIUM",
-   "4359": "SLOVAKIA",
-   "4470": "ESTONIA",
-   "4490": "LATVIA",
-   "4510": "LITHUANIA",
-   "4710": "PORTUGAL",
-   "4792": "SLOVENIA",
-   "4801": "SERBIA",
-   "2230": "COSTA RICA",
-   "7910": "SOUTH AFRICA",
    "5200": "UNITED ARAB EMIRATES",
    "3370": "CHILE",
+   "3550": "URUGUAY",
+   "4231": "BELGIUM",
    "4239": "LUXEMBOURG",
    "7230": "TUNISIA",
    "7420": "CAMEROON",
    "7450": "MALI",
    "7470": "SIERRA LEONE",
+   "4359": "SLOVAKIA",
    "4411": "LIECHTENSTEIN",
+   "4470": "ESTONIA",
+   "4490": "LATVIA",
+   "4510": "LITHUANIA",
    "4623": "UKRAINE",
+   "4710": "PORTUGAL",
    "4730": "MALTA",
+   "4792": "SLOVENIA",
+   "4801": "SERBIA",
    "4870": "BULGARIA",
+   "2230": "COSTA RICA",
    "2320": "BERMUDA",
-   "2470": "DOMINICAN REPUBLIC"
+   "2470": "DOMINICAN REPUBLIC",
+   "7910": "SOUTH AFRICA"
   }
  },
  "eia": {
