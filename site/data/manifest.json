@@ -1,5 +1,5 @@
 {
- "generatedAt": "2026-12-12 10:58 KST",
+ "generatedAt": "2026-12-17 11:10 KST",
  "sectors": [
   {
    "key": "cosmetics",
@@ -8,9 +8,9 @@
    "status": "active",
    "order": 1,
    "ready": true,
-   "asOf": "2026-10",
-   "ytd": 9079.9,
-   "yoy": 34.3,
+   "asOf": "2026-11",
+   "ytd": 9292.4,
+   "yoy": 37.8,
    "cats": 8
   },
   {
@@ -34,21 +34,21 @@
  ],
  "coverage": {
   "sector_trade": {
-   "rows": 150440,
+   "rows": 152351,
    "from": "2020-01",
-   "to": "2026-10"
+   "to": "2026-11"
   },
   "region_trade": {
-   "rows": 153122,
+   "rows": 154951,
    "from": "2020-01",
-   "to": "2026-10"
+   "to": "2026-11"
   },
   "demand_series": {
-   "rows": 2140,
+   "rows": 2186,
    "from": "2021-01",
-   "to": "2026-09"
+   "to": "2026-10"
   },
-  "revisions": 16058
+  "revisions": 23768
  },
  "source": "관세청_시군구별 품목별 수출입실적 (공공데이터포털 data.go.kr)"
 }

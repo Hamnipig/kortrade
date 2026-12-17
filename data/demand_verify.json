@@ -1,8 +1,8 @@
 {
  "start": "2021-01",
- "end": "2026-10",
+ "end": "2026-11",
  "census": {
-  "rows": 316,
+  "rows": 1278,
   "codes": {
    "8507600030": {
     "label": "컨테이너형 ESS(외함 수납)",
@@ -26,14 +26,7 @@
     "expect": "other"
    }
   },
-  "diag": {
-   "8507600010:ALL": {
-    "range": "행 없음",
-    "single": "행 없음",
-    "status": 204,
-    "body": ""
-   }
-  },
+  "diag": {},
   "ctyNames": {
    "5330": "INDIA",
    "5490": "THAILAND",
@@ -65,46 +58,49 @@
    "4351": "CZECH REPUBLIC",
    "4370": "HUNGARY",
    "4419": "SWITZERLAND",
+   "4510": "LITHUANIA",
    "4550": "POLAND",
    "4700": "SPAIN",
+   "4710": "PORTUGAL",
    "4759": "ITALY",
    "4791": "CROATIA",
    "4794": "NORTH MACEDONIA",
+   "4801": "SERBIA",
    "4840": "GREECE",
    "4850": "ROMANIA",
+   "4870": "BULGARIA",
    "4890": "TURKEY",
    "5081": "ISRAEL",
    "1220": "CANADA",
    "2010": "MEXICO",
    "2440": "CAYMAN ISLANDS",
-   "5200": "UNITED ARAB EMIRATES",
-   "3370": "CHILE",
+   "2831": "GUADELOUPE",
    "3550": "URUGUAY",
+   "4000": "ICELAND",
    "4231": "BELGIUM",
+   "4359": "SLOVAKIA",
+   "4470": "ESTONIA",
+   "4490": "LATVIA",
+   "4792": "SLOVENIA",
+   "2230": "COSTA RICA",
+   "7910": "SOUTH AFRICA",
+   "5200": "UNITED ARAB EMIRATES",
+   "3330": "PERU",
+   "3370": "CHILE",
    "4239": "LUXEMBOURG",
    "7230": "TUNISIA",
    "7420": "CAMEROON",
    "7450": "MALI",
    "7470": "SIERRA LEONE",
-   "4359": "SLOVAKIA",
    "4411": "LIECHTENSTEIN",
-   "4470": "ESTONIA",
-   "4490": "LATVIA",
-   "4510": "LITHUANIA",
    "4623": "UKRAINE",
-   "4710": "PORTUGAL",
    "4730": "MALTA",
-   "4792": "SLOVENIA",
-   "4801": "SERBIA",
-   "4870": "BULGARIA",
-   "2230": "COSTA RICA",
    "2320": "BERMUDA",
-   "2470": "DOMINICAN REPUBLIC",
-   "7910": "SOUTH AFRICA"
+   "2470": "DOMINICAN REPUBLIC"
   }
  },
  "eia": {
-  "rows": 68,
+  "rows": 12,
   "found": {
    "route": "electricity/operating-generator-capacity",
    "facet": "technology",
@@ -125,8 +121,8 @@
     "Hydroelectric Pumped Storage",
     "Natural Gas with Compressed Air Storage",
     "Batteries",
-    "Solar Thermal with Energy Storage",
-    "Solar Thermal without Energy Storage"
+    "Solar Thermal without Energy Storage",
+    "Solar Thermal with Energy Storage"
    ],
    "names": [
     "",
@@ -188,14 +184,14 @@
     ],
     "samples": {
      "technology": [
-      "Petroleum Liquids=",
       "Wood/Wood Waste Biomass=",
+      "Petroleum Liquids=",
       "Other Gases=",
       "Hydroelectric Pumped Storage=",
-      "Petroleum Coke=",
       "Other Waste Biomass=",
-      "Nuclear=",
       "Municipal Solid Waste=",
+      "Nuclear=",
+      "Petroleum Coke=",
       "Natural Gas with Compressed Air Storage=",
       "Conventional Hydroelectric=",
       "Natural Gas Fired Combustion Turbine=",
@@ -205,21 +201,21 @@
       "Geothermal=",
       "Flywheels=",
       "None=",
-      "Natural Gas Fired Combined Cycle=",
       "Onshore Wind Turbine=",
       "Conventional Steam Coal=",
       "Landfill Gas=",
+      "Natural Gas Fired Combined Cycle=",
       "Batteries=",
       "Other Natural Gas=",
-      "Solar Thermal with Energy Storage=",
-      "Solar Thermal without Energy Storage="
+      "Solar Thermal without Energy Storage=",
+      "Solar Thermal with Energy Storage="
      ]
     }
    }
   },
-  "fetched": 51504,
-  "total": 51504,
+  "fetched": 5000,
+  "total": 0,
   "statusRetry": false,
-  "months": "2021-01~2026-08"
+  "months": "2021-01~2021-12"
  }
 }
