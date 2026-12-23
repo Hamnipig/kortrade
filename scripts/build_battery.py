@@ -267,9 +267,26 @@ def build_demand(store, df, cfg, months, cur, prev, q3) -> dict:
         else:
             enote = ei.get("note") or "배터리 축 미발견"
 
+    # ★ 2026-12-23. '행이 있나'만 보면 안 된다 — **그 행이 최신인가**를 같이 본다.
+    #   실측 사고: EIA 설치용량이 2026-08 에서 멈춰 있었는데(수집기가 EIA 의
+    #   total=0 응답에 1페이지만 받고 끊겼다) 지난 성공분이 DB 에 남아 있어
+    #   화면은 "정상"이라고 했다. 빈 축보다 나쁘다 — 틀린 줄 모르고 쓰게 된다.
+    as_of = months[-1]
+    st_c = DM.staleness("census", max(imp_all) if imp_all else None, as_of, dc.lag_budget)
+    st_e = DM.staleness("eia", cap_last, as_of, dc.lag_budget)
+
+    def _axis(ok: bool, note: str, st: dict, who: str) -> dict:
+        if ok and st["stale"]:
+            note = (f"**{st['lag']}개월 정체** — 마지막 관측 {st['last']}, "
+                    f"기준월 {as_of} (정상 지연 {st['budget']}개월 이내). "
+                    f"{who} 수집이 조용히 실패했을 수 있습니다 — "
+                    f"data/demand_verify.json 과 워크플로 로그를 확인하십시오.")
+        return {"ok": ok, "note": note or "미실행", "stale": bool(ok and st["stale"]),
+                "lag": st["lag"], "lagBudget": st["budget"], "last": st["last"]}
+
     axes = {
-        "census": {"ok": bool(imp_all), "note": cnote or "미실행"},
-        "eia": {"ok": bool(cap), "note": enote or "미실행"},
+        "census": _axis(bool(imp_all), cnote, st_c, "US Census"),
+        "eia": _axis(bool(cap), enote, st_e, "EIA"),
     }
     have = bool(imp_all) or bool(cap)
     ser = lambda d: [None if d.get(p) is None else round(d[p], 1) for p in months]

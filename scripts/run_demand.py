@@ -51,6 +51,9 @@ MAX_PAGES = 45     # 225,000행까지
 # 원산지별로 남길 상위 국가 수. 전수(200여 개)를 담으면 DB 만 커지고
 # 화면에서 읽히지도 않는다. 상위 12개면 미국 BESS 수입의 대부분을 덮는다.
 TOP_ORIGINS = 12
+# 새 수집이 DB 에 이미 있는 개월수의 이 비율 밑으로 떨어지면 '잘린 응답'으로 보고
+# 저장하지 않는다. 정상 실행은 개월수가 늘기만 하므로 0.8 이면 넉넉하다.
+SHRINK_OK = 0.8
 log = logging.getLogger("run_demand")
 
 
@@ -317,15 +320,30 @@ def collect_eia(cfg: D.DemandConfig, store: Store, key: str,
     #   비어서 YoY 가 안 나오고, 화면에는 그냥 '데이터 없음'으로 보인다.
     agg: dict[str, float] = {}
     got = total = 0
+    total_known = False
     for page in range(MAX_PAGES):
         params = dict(base); params["offset"] = page * PAGE
         data = _get(f"https://api.eia.gov/v2/{found['route']}/data", params)
         resp = (data or {}).get("response") or {}
         recs = resp.get("data") or []
+        # ★ 2026-12-23 실측 버그. EIA 가 total 을 안 주거나 0 으로 주는 응답이
+        #   간헐적으로 온다(2026-10-16·2026-12-17 수집에서 재현: fetched=5000,
+        #   total=0, 받은 구간 2021-01~2021-12). 천단위 쉼표가 섞여 int() 가
+        #   터져도 같은 모양이 된다.
+        #   예전 코드는 total 을 0 으로 두고 `got >= total` 로 끊었는데,
+        #   **0 이면 그 조건이 항상 참**이라 1페이지(가장 오래된 5,000행)만 받고
+        #   멈췄다. 정렬이 period asc 라서 받은 건 2021년치뿐이고, 최근 몇 년이
+        #   통째로 날아갔다. 그런데 DB 에는 지난 성공분이 남아 있어 화면은
+        #   '정상'으로 보였다 — 설치용량 축이 2026-08 에서 조용히 멈춘 원인이다.
+        #   total 을 모르는 것은 '다 받았다'가 아니라 **'모른다'** 다.
+        #   끝을 아는 신뢰할 수 있는 신호는 **짧은 페이지**뿐이다.
+        t_raw = resp.get("total")
         try:
-            total = int(resp.get("total") or 0)
+            t_val = int(str(t_raw).replace(",", "").strip()) if t_raw not in (None, "") else 0
         except (TypeError, ValueError):
-            total = 0
+            t_val = 0
+        if t_val > 0:
+            total, total_known = t_val, True
         if not recs:
             break
         for r in recs:
@@ -346,11 +364,20 @@ def collect_eia(cfg: D.DemandConfig, store: Store, key: str,
             except (TypeError, ValueError):
                 continue
         got += len(recs)
-        if got >= total or len(recs) < PAGE:
+        # 짧은 페이지 = 끝. 이건 total 을 몰라도 믿을 수 있다.
+        if len(recs) < PAGE:
             break
-    if total and got < total:
+        # total 을 아는 경우에만 그걸로도 끊는다 (한 번 더 부르는 비용을 아낀다)
+        if total_known and got >= total:
+            break
+    else:
+        log.warning("EIA 페이지 상한(%d) 에 걸렸습니다 — 최근월이 잘렸을 수 있습니다. "
+                    "MAX_PAGES 를 올리십시오.", MAX_PAGES)
+    if total_known and got < total:
         log.warning("EIA 응답 %d행 중 %d행만 받았습니다 (MAX_PAGES 상한). "
                     "최근월이 잘렸을 수 있습니다.", total, got)
+    if not total_known:
+        log.info("EIA 가 total 을 주지 않았습니다 — 짧은 페이지까지 %d행 받았습니다.", got)
 
     # status 코드를 잘못 짚었을 수 있다 — 0행이면 필터를 빼고 한 번만 더 본다.
     # (틀린 코드로 전부 걸러진 것과 정말 데이터가 없는 것은 다른 이야기다)
@@ -371,10 +398,26 @@ def collect_eia(cfg: D.DemandConfig, store: Store, key: str,
                         "계획 설비가 섞였을 수 있습니다.", cfg.status_filter)
     rows = [{"source": "eia", "series": "capacity", "period": pp, "value": v,
              "unit": "MW"} for pp, v in agg.items()]
-    if rows:
+
+    # ★ 잘린 수집이 **멀쩡한 과거치를 덮어쓰지 못하게** 막는다.
+    #   2026-12-17 실측: 1페이지(5,000행)만 받은 실행이 2021년 12개월을
+    #   **부분합으로 upsert** 했다. upsert 는 값을 덮어쓰므로, 그 달들의 용량이
+    #   조용히 과소계상됐다. 수집이 고장난 것보다, 고장난 수집이 좋은 데이터를
+    #   망가뜨리는 쪽이 더 나쁘다 — 다음 달에 YoY 기저가 틀어진다.
+    #   판단 기준은 '이미 DB 에 있는 개월수'다. 거기서 크게 줄면 쓰지 않는다.
+    have = len(store.demand("eia").get("capacity", {}))
+    short = bool(have and len(rows) < have * SHRINK_OK)
+    if short:
+        log.error("EIA 수집이 %d개월뿐입니다 (DB 에는 %d개월). 잘린 응답으로 "
+                  "보여 **저장하지 않습니다** — 과거치를 부분합으로 덮어쓰면 "
+                  "YoY 기저가 망가집니다.", len(rows), have)
+    elif rows:
         store.upsert_demand(rows)
-    return {"rows": len(rows), "found": found, "column": col, "diag": diag,
-            "fetched": got, "total": total, "statusRetry": retried,
+    return {"rows": 0 if short else len(rows), "collected": len(rows),
+            "had": have, "skippedUpsert": short,
+            "found": found, "column": col, "diag": diag,
+            "fetched": got, "total": total, "totalKnown": total_known,
+            "statusRetry": retried,
             "months": f"{min(agg)}~{max(agg)}" if agg else None}
 
 
