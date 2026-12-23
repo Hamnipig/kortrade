@@ -88,6 +88,7 @@ class DemandConfig:
     flat_pct: float = 5.0
     share_pp: float = 3.0
     min_base_usd: float = 20_000_000.0
+    lag_budget: dict = field(default_factory=lambda: {"census": 2, "eia": 2})
 
     def validate(self) -> list[str]:
         errs: list[str] = []
@@ -148,7 +149,41 @@ def load(path: Path | None = None) -> DemandConfig:
         flat_pct=float(th.get("flat_pct", 5.0)),
         share_pp=float(th.get("share_pp", 3.0)),
         min_base_usd=float(th.get("min_base_usd", 20_000_000.0)),
+        lag_budget={str(k): int(v) for k, v in
+                    (th.get("lag_budget") or {"census": 2, "eia": 2}).items()},
     )
+
+
+def months_between(a: str, b: str) -> int | None:
+    """'YYYY-MM' 두 개 사이의 개월 수 (b - a). 형식이 아니면 None."""
+    try:
+        ya, ma = int(a[:4]), int(a[5:7])
+        yb, mb = int(b[:4]), int(b[5:7])
+    except (TypeError, ValueError, IndexError):
+        return None
+    return (yb - ya) * 12 + (mb - ma)
+
+
+def staleness(axis: str, last: str | None, as_of: str,
+              budget: dict | None = None) -> dict:
+    """그 축이 **정체**인지 판정한다.
+
+    ★ 왜 이게 필요한가 (2026-12-23 실측 사고)
+      EIA 설치용량이 2026-08 에서 멈춰 있었는데 화면은 "정상"이라고 했다.
+      'DB 에 행이 있나'만 봤기 때문이다. 수집기가 조용히 실패해도 지난
+      성공분이 남아 있어 패널은 멀쩡해 보인다 — **빈 축보다 나쁘다.**
+      틀렸다는 사실을 모른 채 쓰게 되기 때문이다.
+
+    as_of 는 관세청 기준월(화면의 마지막 달)이다. 축마다 공표 주기가 달라
+    '정상적인 지연'이 다르므로 예산을 config 에서 받는다.
+    """
+    b = int((budget or {}).get(axis, 2))
+    if not last:
+        return {"stale": False, "lag": None, "budget": b, "last": None}
+    lag = months_between(last, as_of)
+    if lag is None:
+        return {"stale": False, "lag": None, "budget": b, "last": last}
+    return {"stale": lag > b, "lag": lag, "budget": b, "last": last}
 
 
 def is_base(cfg: DemandConfig, cty_code: str, cty_name: str = "") -> bool:
@@ -222,12 +257,26 @@ def attribute(kr_yoy: float | None, imp_yoy: float | None,
     #   2026-09-28 실측: 미국 BESS 수입($9,846M)이 화면에 찍혀 있는데 판정은
     #   "미국 축 없음"이었다. 실제 상황은 "신설 통계품목이라 전년치가 없다"이고,
     #   그건 시간이 해결한다는 점에서 전혀 다른 이야기다.
-    if i is None and c is None and share_now is not None:
+    # ★ 2026-12-23 정정. 전에는 이 분기에 `c is None` 이 붙어 있었다. 그래서
+    #   **수입은 있는데 전년이 없고 + 설치용량 YoY 는 있는** 조합(지금 실제 상태)이
+    #   아래 demand_ok_partial 로 떨어졌고, 화면에 "미국 수입 데이터 없이 구분할 수
+    #   없습니다. CENSUS_API_KEY 를 넣으면 갈라집니다" 가 떴다.
+    #   키는 이미 있고 수입도 $3,613.9M 이 찍혀 있었다 — **없는 문제를 있다고
+    #   말한 것**이고, 사용자는 수집이 멈춘 줄 알았다. 축이 없는 것과 전년 기저가
+    #   없는 것은 전혀 다른 이야기다(후자는 시간이 해결한다).
+    if i is None and share_now is not None:
+        cap_bit = ""
+        if c is not None:
+            cap_bit = (" 미국 설치용량은 "
+                       + ("늘고 있어 **수요 위축은 아닙니다**." if c > 0
+                          else ("줄고 있습니다 — 수요 쪽을 보십시오." if c < 0
+                                else "전년 수준입니다.")))
         return {"code": "level_only", "label": "수준만 관측 (전년 없음)",
                 "shareChg": d_share,
                 "note": f"미국 수입은 관측되지만 **전년 동기 데이터가 없어** 변화율을 "
                         f"낼 수 없습니다 — 신설 통계품목일 수 있습니다. 현재 한국 비중은 "
-                        f"{share_now}% 입니다. 12개월이 쌓이면 점유율 변화가 나옵니다."}
+                        f"{share_now}% 입니다. 12개월이 쌓이면 점유율 변화가 나옵니다."
+                        + cap_bit}
 
     # 미국 축이 하나도 없으면 기존 현지화 판정 이상을 말할 수 없다
     if i is None and c is None:
