@@ -137,6 +137,14 @@ def test_share_and_index_guards():
     print("  ✓ 가드 — 작은 기저 / 0 기준월")
 
 
+def _rd():
+    """scripts/run_demand.py 를 모듈로 올린다 (수집기를 가짜 응답으로 돌리기 위해)."""
+    spec = importlib.util.spec_from_file_location(
+        "rd_test", ROOT / "scripts" / "run_demand.py")
+    m = importlib.util.module_from_spec(spec); spec.loader.exec_module(m)
+    return m
+
+
 def _bb():
     spec = importlib.util.spec_from_file_location("bb", ROOT / "scripts" / "build_battery.py")
     m = importlib.util.module_from_spec(spec); spec.loader.exec_module(m)
@@ -626,6 +634,185 @@ def test_demand_panel_renders_with_and_without_bases():
             assert "한국 기업 해외 생산기지發" not in body, \
                 "기지 관측이 없는데 빈 패널이 떴다"
         print(f"  ✓ 렌더 {label} — JS 오류 0건")
+
+
+def _eia_fake(total_mode: str, months: int = 60, per_month: int = 900):
+    """진짜 EIA 응답 모양의 가짜 서버. total 을 주는 방식만 바꾼다.
+
+    total_mode
+      "ok"      — total 을 정수로 준다 (정상)
+      "missing" — total 을 아예 안 준다      ← 2026-10-16 · 2026-12-17 실측
+      "zero"    — total: 0 으로 준다
+      "comma"   — total: "54,000" 처럼 천단위 쉼표 (int() 가 터진다)
+    """
+    PAGE = 5000
+    rows = []
+    for mi in range(months):
+        per = f"{2021 + mi // 12}-{mi % 12 + 1:02d}"
+        for g in range(per_month):
+            rows.append({"period": per, "status": "OP",
+                         "nameplate-capacity-mw": "1.0", "generatorid": str(g)})
+    state = {"calls": 0}
+
+    def fake_get(url, params, tries=2):
+        if "/facet/" in url:
+            return {"response": {"facets": [{"id": "Batteries", "name": "Batteries"}]}}
+        if url.endswith("/data"):
+            state["calls"] += 1
+            off = int(params.get("offset", 0))
+            chunk = rows[off:off + PAGE]
+            resp = {"data": chunk}
+            if total_mode == "ok":
+                resp["total"] = len(rows)
+            elif total_mode == "zero":
+                resp["total"] = 0
+            elif total_mode == "comma":
+                resp["total"] = f"{len(rows):,}"
+            return {"response": resp}
+        # 라우트 메타 — facet 목록과 컬럼. ★ data 는 리스트가 아니라
+        # **컬럼명을 키로 하는 딕셔너리**다 (진짜 EIA v2 응답 모양).
+        return {"response": {
+            "facets": [{"id": "technology"}, {"id": "status"}],
+            "data": {"nameplate-capacity-mw": {"alias": "Nameplate Capacity"},
+                     "net-summer-capacity-mw": {"alias": "Net Summer Capacity"}},
+            "frequency": [{"id": "monthly"}],
+            "startPeriod": "2021-01"}}
+
+    return fake_get, state, len(rows)
+
+
+def test_eia_pagination_does_not_stop_when_total_is_unknown():
+    """★ 2026-12-23 실측 사고 — 설치용량 축이 조용히 넉 달 멈춰 있었다.
+
+    증상
+      data/demand_verify.json 의 eia 가 `fetched=5000, total=0,
+      months=2021-01~2021-12`. 즉 **가장 오래된 5,000행(2021년치)만** 받고
+      끊겼다. 2026-10-16 과 2026-12-17 수집에서 재현됐고, 그 사이 수동 실행
+      (11-11·11-16)은 total=51504 로 정상이었다 — EIA 가 간헐적으로 total 을
+      안 주는 것이다.
+
+    원인
+      끝 판정이 `if got >= total or len(recs) < PAGE: break` 였다.
+      total 을 못 읽으면 0 이 되는데, **0 이면 `got >= total` 이 항상 참**이라
+      첫 페이지에서 멈춘다. 정렬이 period asc 라 남는 건 가장 오래된 구간이다.
+
+    왜 화면에서 안 보였나
+      DB 에 지난 성공분이 남아 있어 패널은 값을 그렸다. axes.eia 는 '행이 있나'만
+      봤으므로 "정상"이라고 했다. **빈 축보다 나쁜 고장**이다.
+
+    고친 뒤의 계약: total 을 모르는 것은 '다 받았다'가 아니라 '모른다'다.
+    끝을 아는 신뢰할 수 있는 신호는 **짧은 페이지**뿐이다.
+    """
+    rd = _rd()
+    cfg = D.load()
+    td = Path(tempfile.mkdtemp())
+
+    def run(mode):
+        with Store(td / f"{mode}.sqlite") as st:
+            orig = rd._get
+            rd._get = _eia_fake(mode, months=60, per_month=900)[0]
+            try:
+                return rd.collect_eia(cfg, st, "test-key-not-real", "2021-01", "2025-12")
+            finally:
+                rd._get = orig
+
+    good = run("ok")
+    assert good["rows"] >= 60, good
+    assert good.get("months", "").endswith("2025-12"), good["months"]
+
+    # ★ 여기가 사고 지점 — total 이 없어도 끝까지 받아야 한다
+    for mode in ("missing", "zero", "comma"):
+        got = run(mode)
+        assert got["rows"] == good["rows"], (
+            f"total={mode} 에서 {got['rows']}개월만 받았다 "
+            f"(정상 {good['rows']}개월) — 첫 페이지에서 끊긴 그 버그다. "
+            f"fetched={got.get('fetched')} months={got.get('months')}")
+        assert got["months"] == good["months"], (mode, got["months"])
+        assert got["fetched"] == good["fetched"], (mode, got["fetched"])
+        # total 을 몰랐다는 사실 자체가 진단에 남아야 한다
+        if mode != "comma":
+            assert got.get("totalKnown") is False, (mode, got.get("totalKnown"))
+
+    src = (ROOT / "scripts" / "run_demand.py").read_text(encoding="utf-8")
+    body = "\n".join(l for l in src.splitlines() if not l.lstrip().startswith("#"))
+    assert "if got >= total or len(recs) < PAGE" not in body, \
+        "옛 종료 조건이 되살아났다 — total 이 0 이면 첫 페이지에서 멈춘다"
+    assert "total_known" in body, "total 을 아는지 모르는지를 구분하지 않는다"
+
+    # ★ 그리고 잘린 수집이 **멀쩡한 과거치를 덮어쓰면 안 된다.**
+    #   실측에서 1페이지만 받은 실행이 2021년 12개월을 부분합으로 upsert 했다.
+    #   수집이 고장나는 것보다, 고장난 수집이 좋은 데이터를 망가뜨리는 쪽이 나쁘다.
+    db = td / "guard.sqlite"
+    with Store(db) as st:
+        st.upsert_demand([{"source": "eia", "series": "capacity",
+                           "period": f"{2021 + i // 12}-{i % 12 + 1:02d}",
+                           "value": 10000.0 + i, "unit": "MW"} for i in range(60)])
+        before = dict(st.demand("eia")["capacity"])
+        orig = rd._get
+        # 6개월치만 돌려주는 '잘린' 서버
+        rd._get = _eia_fake("ok", months=6, per_month=900)[0]
+        try:
+            out = rd.collect_eia(cfg, st, "test-key-not-real", "2021-01", "2025-12")
+        finally:
+            rd._get = orig
+        after = dict(st.demand("eia")["capacity"])
+    assert out.get("skippedUpsert") is True, out
+    assert out["rows"] == 0 and out["collected"] == 6 and out["had"] == 60, out
+    assert after == before, "잘린 수집이 기존 값을 덮어썼다"
+    print(f"  ✓ EIA 페이지네이션 — total 없음/0/쉼표 모두 {good['rows']}개월 완주 "
+          f"(옛 코드는 12개월에서 끊겼다)")
+
+
+def test_stale_axis_is_not_reported_as_normal():
+    """값이 찍혀 있어도 **갱신이 멈췄으면** 정상이 아니다.
+
+    수집기가 조용히 실패해도 지난 성공분이 DB 에 남아 패널은 멀쩡해 보인다.
+    '행이 있나'가 아니라 '그 행이 최신인가'를 본다.
+    """
+    b = D.load().lag_budget
+    assert b.get("census") and b.get("eia"), b
+    # 실측 상태: EIA 2026-08, 기준월 2026-11 → 3개월 정체
+    bad = D.staleness("eia", "2026-08", "2026-11", b)
+    assert bad["stale"] is True and bad["lag"] == 3, bad
+    # 건강할 때의 지연은 통과해야 한다 (공표 주기상 1~2개월은 정상)
+    assert D.staleness("eia", "2026-10", "2026-11", b)["stale"] is False
+    assert D.staleness("census", "2026-10", "2026-11", b)["stale"] is False
+    # 축이 아예 비었으면 '정체'가 아니라 '없음'이다 — 둘을 섞지 않는다
+    assert D.staleness("eia", None, "2026-11", b)["stale"] is False
+    assert D.months_between("2026-08", "2026-11") == 3
+    assert D.months_between("2025-11", "2026-01") == 2
+    assert D.months_between("x", "2026-01") is None
+
+    html = (ROOT / "site" / "index.html").read_text(encoding="utf-8")
+    assert "멈춘 축" in html, "정체를 화면에 알리지 않는다"
+    assert "a.stale" in html and "개월 정체" in html
+    assert "최신으로 읽지 마십시오" in html, \
+        "멈춘 값을 최신으로 읽지 말라는 경고가 없다"
+    print(f"  ✓ 정체 감지 — 예산 {b} · 3개월 정체는 경고, 1~2개월은 정상")
+
+
+def test_level_only_does_not_claim_census_is_missing():
+    """★ 실측: 미국 수입 $3,613.9M 이 찍혀 있는데 판정문이
+    "미국 수입 데이터 없이 구분할 수 없습니다. CENSUS_API_KEY 를 넣으면
+    갈라집니다" 였다. 키는 이미 있었고 데이터도 있었다 — **없는 문제를 있다고
+    말한 것**이고, 사용자는 수집이 멈춘 줄 알았다.
+
+    원인: level_only 분기에 `c is None`(설치용량 YoY 도 없을 것)이 붙어 있어서,
+    '수입 있음 + 전년 없음 + 설치용량 YoY 있음' 조합이 demand_ok_partial 로
+    떨어졌다. 축이 없는 것과 전년 기저가 없는 것은 전혀 다른 이야기다.
+    """
+    v = D.attribute(-28.9, None, 14.1, None, 29.7)      # 2026-12 실측값
+    assert v["code"] == "level_only", v
+    assert "CENSUS_API_KEY" not in v["note"], \
+        "데이터가 있는데 키를 넣으라고 한다 — 사용자가 수집 고장으로 읽는다"
+    assert "14.1%" in v["note"] and "전년 동기 데이터가 없어" in v["note"]
+    # 설치용량 방향은 버리지 않고 같이 말해 준다
+    assert "수요 위축은 아닙니다" in v["note"], v["note"]
+    # 기존 경로는 그대로여야 한다
+    assert D.attribute(-13.0, None, 6.9, None, None)["code"] == "level_only"
+    assert D.attribute(-13.0, None, None, None, 35.0)["code"] == "demand_ok_partial"
+    assert D.attribute(-13.0, None, None, None, None)["code"] == "partial"
+    print("  ✓ 판정 — 전년 기저 없음 ≠ 축 없음 (CENSUS_API_KEY 오안내 제거)")
 
 
 def main() -> int:
