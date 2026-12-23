@@ -1567,6 +1567,17 @@ function renderDemand(host, D){
             ${Object.entries(D.axes).filter(([,a])=>!a.ok).map(([k,a])=>
               `${k==="census"?"미국 수입(Census)":"미국 설치(EIA)"}: ${esc(a.note||"원인 불명")}`
             ).join("<br>")}</div>` : ""}
+      ${/* ★ 멈춘 축은 **빈 축보다 나쁘다** — 지난 성공분이 DB 에 남아 있어
+             화면은 멀쩡해 보이고, 틀린 줄 모르고 쓰게 된다. 실측: EIA 설치용량이
+             2026-08 에서 넉 달째 멈췄는데 패널은 '정상'이었다. */
+        (D.axes && Object.values(D.axes).some(a=>a.stale))
+        ? `<div class="warn" style="margin-top:12px"><b>멈춘 축</b> —
+            값은 찍혀 있지만 <b>갱신이 멈췄습니다.</b> 아래 숫자를 최신으로 읽지 마십시오.<br>
+            ${Object.entries(D.axes).filter(([,a])=>a.stale).map(([k,a])=>
+              `${k==="census"?"미국 수입(Census)":"미국 설치(EIA)"}:
+               마지막 관측 <b>${esc(a.last||"–")}</b> · 기준월 ${esc(D.asOf||"–")} ·
+               <b>${a.lag}개월 정체</b> (정상 지연 ${a.lagBudget}개월 이내)`
+            ).join("<br>")}</div>` : ""}
       ${(D.starts && Object.values(D.starts).some(v=>v))
         ? `<p class="pnote" style="margin-top:10px"><b>계열별 관측 시작</b> —
             ${Object.entries(D.starts).filter(([,v])=>v).map(([k,v])=>
